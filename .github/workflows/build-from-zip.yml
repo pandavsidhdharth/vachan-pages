@@ -19,35 +19,52 @@ jobs:
         run: |
           mkdir -p extracted
           unzip -q Vachan-Pages-Android-Project.zip -d extracted
+          echo "ZIP extracted successfully"
+          find extracted -maxdepth 4 -type f | head -100
+
+      - name: Check Existing APK
+        id: existing
+        shell: bash
+        run: |
+          APK=$(find extracted -type f -name "*.apk" -print -quit)
+
+          if [ -n "$APK" ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+            echo "Existing APK found: $APK"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "No APK found. Source build required."
+          fi
 
       - name: Setup Java
+        if: steps.existing.outputs.found == 'false'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # Use runner's preinstalled Android SDK.
-      # Do not use android-actions/setup-android.
       - name: Locate Android SDK Manager
+        if: steps.existing.outputs.found == 'false'
         shell: bash
         run: |
-          echo "ANDROID_HOME=$ANDROID_HOME"
           SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
             -type f -name sdkmanager -print -quit)
 
           if [ -z "$SDKMANAGER" ]; then
-            echo "ERROR: sdkmanager not found"
+            echo "sdkmanager not found"
             exit 1
           fi
 
           echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
 
-      - name: Accept Android Licenses
+      - name: Accept Licenses
+        if: steps.existing.outputs.found == 'false'
         run: |
           yes | "$SDKMANAGER" --licenses || true
 
-      - name: Install SDK Packages
+      - name: Install Android SDK
+        if: steps.existing.outputs.found == 'false'
         run: |
           "$SDKMANAGER" \
             "platform-tools" \
@@ -55,6 +72,7 @@ jobs:
             "build-tools;35.0.0"
 
       - name: Locate Android Project
+        if: steps.existing.outputs.found == 'false'
         shell: bash
         run: |
           SETTINGS=$(find extracted -type f \
@@ -63,40 +81,38 @@ jobs:
             -print -quit)
 
           if [ -z "$SETTINGS" ]; then
-            echo "ERROR: Android project not found"
-            find extracted -maxdepth 5 -type f
+            echo "Android source project not found!"
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$SETTINGS")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found: $PROJECT_DIR"
 
       - name: Setup Gradle
+        if: steps.existing.outputs.found == 'false'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build APK
+        if: steps.existing.outputs.found == 'false'
         run: |
           gradle -p "$PROJECT_DIR" \
-            --no-daemon \
-            :app:assembleDebug
+            --no-daemon :app:assembleDebug
 
       - name: Prepare APK
         shell: bash
         run: |
           mkdir -p artifacts
 
-          APK=$(find "$PROJECT_DIR/app/build/outputs/apk" \
-            -type f -name "*.apk" -print -quit)
-
-          if [ -z "$APK" ]; then
-            echo "APK not found"
-            exit 1
+          if [ "${{ steps.existing.outputs.found }}" = "true" ]; then
+            cp "$APK_PATH" artifacts/Vachan-Pages.apk
+          else
+            APK=$(find "$PROJECT_DIR/app/build/outputs/apk" \
+              -type f -name "*.apk" -print -quit)
+            test -n "$APK"
+            cp "$APK" artifacts/Vachan-Pages.apk
           fi
-
-          cp "$APK" artifacts/Vachan-Pages.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
