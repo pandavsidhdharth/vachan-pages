@@ -9,13 +9,13 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract Android Project
-        run: |
-          unzip Vachan-Pages-Android-Project.zip -d extracted
+      - name: Extract Project ZIP
+        run: unzip Vachan-Pages-Android-Project.zip -d extracted
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -26,16 +26,19 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Install Gradle
+      - name: Accept Licenses
+        run: yes | sdkmanager --licenses || true
+
+      - name: Install SDK Packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
       - name: Build APK
-        run: |
-          yes | sdkmanager --licenses || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
-          gradle -p extracted/VachanPages --no-daemon :app:assembleDebug
+        run: gradle -p extracted/VachanPages --no-daemon :app:assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
