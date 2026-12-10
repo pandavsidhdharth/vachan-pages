@@ -3,8 +3,7 @@ name: Build Vachan Pages APK
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -13,96 +12,92 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      # 1. Checkout repository
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 2. Extract project ZIP
       - name: Extract Project ZIP
         run: |
           mkdir -p extracted
           unzip -q Vachan-Pages-Android-Project.zip -d extracted
 
-      # 3. Setup Java
       - name: Setup Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # 4. Setup Android SDK
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      # Use runner's preinstalled Android SDK.
+      # Do not use android-actions/setup-android.
+      - name: Locate Android SDK Manager
+        shell: bash
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager -print -quit)
 
-      # 5. Accept Android licenses
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
+          echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
+
       - name: Accept Android Licenses
         run: |
-          yes | sdkmanager --licenses || true
+          yes | "$SDKMANAGER" --licenses || true
 
-      # 6. Install Android SDK packages
       - name: Install SDK Packages
         run: |
-          sdkmanager \
+          "$SDKMANAGER" \
+            "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      # 7. Locate actual Android project
       - name: Locate Android Project
         shell: bash
         run: |
-          SETTINGS_FILE=$(find extracted -type f \
+          SETTINGS=$(find extracted -type f \
             \( -name "settings.gradle" \
             -o -name "settings.gradle.kts" \) \
             -print -quit)
 
-          if [ -z "$SETTINGS_FILE" ]; then
-            echo "ERROR: Android project not found!"
+          if [ -z "$SETTINGS" ]; then
+            echo "ERROR: Android project not found"
             find extracted -maxdepth 5 -type f
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$SETTINGS_FILE")
-
+          PROJECT_DIR=$(dirname "$SETTINGS")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found: $PROJECT_DIR"
 
-          echo "Android project found:"
-          echo "$PROJECT_DIR"
-
-      # 8. Setup Gradle
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
 
-      # 9. Build Debug APK
       - name: Build APK
         run: |
-          echo "Building project: $PROJECT_DIR"
-
           gradle -p "$PROJECT_DIR" \
             --no-daemon \
             :app:assembleDebug
 
-      # 10. Find and prepare APK
       - name: Prepare APK
         shell: bash
         run: |
           mkdir -p artifacts
 
           APK=$(find "$PROJECT_DIR/app/build/outputs/apk" \
-            -type f -name "*.apk" \
-            -print -quit)
+            -type f -name "*.apk" -print -quit)
 
           if [ -z "$APK" ]; then
-            echo "ERROR: APK file not found!"
+            echo "APK not found"
             exit 1
           fi
 
           cp "$APK" artifacts/Vachan-Pages.apk
 
-          echo "APK successfully prepared!"
-
-      # 11. Upload APK
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
